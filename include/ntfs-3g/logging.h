@@ -49,6 +49,7 @@ ntfs_log_handler ntfs_log_handler_null    __attribute__((format(printf, 6, 0)));
 ntfs_log_handler ntfs_log_handler_stdout  __attribute__((format(printf, 6, 0)));
 ntfs_log_handler ntfs_log_handler_outerr  __attribute__((format(printf, 6, 0)));
 ntfs_log_handler ntfs_log_handler_stderr  __attribute__((format(printf, 6, 0)));
+ntfs_log_handler ntfs_log_handler_uefi    __attribute__((format(printf, 6, 0)));
 
 /* Enable/disable certain log levels */
 u32 ntfs_log_set_levels(u32 levels);
@@ -63,7 +64,11 @@ u32 ntfs_log_get_flags(void);
 /* Turn command-line options into logging flags */
 BOOL ntfs_log_parse_option(const char *option);
 
-int ntfs_log_redirect(const char *function, const char *file, int line,
+int
+#ifdef UEFI_DRIVER
+EFIAPI
+#endif
+ntfs_log_redirect(const char *function, const char *file, int line,
 	u32 level, void *data, const char *format, ...)
 	__attribute__((format(printf, 6, 7)));
 
