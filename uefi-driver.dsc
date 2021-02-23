@@ -66,6 +66,11 @@
 [LibraryClasses.ARM, LibraryClasses.AARCH64, LibraryClasses.RISCV64, LibraryClasses.LOONGARCH64]
   NULL|MdePkg/Library/CompilerIntrinsicsLib/CompilerIntrinsicsLib.inf
 
+[LibraryClasses.IA32, LibraryClasses.X64]
+!if $(TOOLCHAIN) == "VS2022"
+  NULL|.vs/CompilerIntrinsicsLib/CompilerIntrinsicsLib.inf
+!endif
+
 ###################################################################################################
 #
 # Components Section - list of the modules and components that will be processed by compilation
