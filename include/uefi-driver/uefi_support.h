@@ -23,6 +23,7 @@
 #include "uefi_driver.h"
 
 #define SafeFreePool(p) if (p != NULL) { FreePool(p), p = NULL; }
+#include "uefi_logging.h"
 
 #ifndef _MSC_VER
 #if !defined(__GNUC__) || (__GNUC__ < 5)
@@ -55,10 +56,6 @@
 
 /* For safety, we set a a maximum size that strings shall not outgrow */
 #define STRING_MAX              4098
-
-/* Convenience assertion macros */
-#define FL_ASSERT(f, l, a)      if(!(a)) do { Print(L"*** ASSERT FAILED: %a(%d): %a ***\n", f, l, #a); while(1); } while(0)
-#define FS_ASSERT(a)            FL_ASSERT(__FILE__, __LINE__, a)
 
 /*
  * Prototypes for the function calls provided in uefi_support.c
