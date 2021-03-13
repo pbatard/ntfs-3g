@@ -589,7 +589,7 @@ fi
 if test "${enable_debug}" = "yes"; then
 	CFLAGS="${CFLAGS} -ggdb3 -DDEBUG"
 	AC_DEFINE(
-		[ENABLE_DEBUG],
+		[NTFS_DEBUG],
 		[1],
 		[Define to 1 if debug should be enabled]
 	)
