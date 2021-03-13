@@ -166,7 +166,7 @@ static int perr_exit(const char *fmt, ...)
 __attribute__((noreturn))
 static void usage(void)
 {
-#ifdef DEBUG
+#ifdef NTFS_DEBUG
 #define DEBUG_HELP_MESSAGE \
 		"    -d, --debug            Show debug information\n"
 #else
@@ -191,7 +191,7 @@ static void parse_options(int argc, char **argv)
 {
 	static const char *sopt = "-dhPv";
 	static const struct option lopt[] = {
-#ifdef DEBUG
+#ifdef NTFS_DEBUG
 		{ "debug",		no_argument,	NULL, 'd' },
 #endif
 		{ "help",		no_argument,	NULL, 'h' },
@@ -217,7 +217,7 @@ static void parse_options(int argc, char **argv)
 				usage();
 			}
 			break;
-#ifdef DEBUG
+#ifdef NTFS_DEBUG
 		case 'd':
 			opt.debug++;
 			break;
@@ -253,7 +253,7 @@ static void parse_options(int argc, char **argv)
 	fflush(stdout);
 	fflush(stderr);
 
-#ifdef DEBUG
+#ifdef NTFS_DEBUG
 	 if (!opt.debug)
 		if (!freopen("/dev/null", "w", stderr))
 			perr_exit("Failed to redirect stderr to /dev/null");

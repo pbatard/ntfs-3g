@@ -138,7 +138,7 @@ static inline int ntfs_log_do_nop(const char *function, const char *file,
 /* By default debug and trace messages are compiled into the program,
  * but not displayed.
  */
-#ifdef DEBUG
+#ifdef NTFS_DEBUG
 #define ntfs_log_debug(FORMAT, ARGS...) ntfs_log_redirect(__FUNCTION__,__FILE__,__LINE__,NTFS_LOG_LEVEL_DEBUG,NULL,FORMAT,##ARGS)
 #define ntfs_log_trace(FORMAT, ARGS...) ntfs_log_redirect(__FUNCTION__,__FILE__,__LINE__,NTFS_LOG_LEVEL_TRACE,NULL,FORMAT,##ARGS)
 #define ntfs_log_enter(FORMAT, ARGS...) ntfs_log_redirect(__FUNCTION__,__FILE__,__LINE__,NTFS_LOG_LEVEL_ENTER,NULL,FORMAT,##ARGS)
@@ -148,7 +148,7 @@ static inline int ntfs_log_do_nop(const char *function, const char *file,
 #define ntfs_log_trace(FORMAT, ARGS...) ntfs_log_nop(__FUNCTION__,__FILE__,__LINE__,NTFS_LOG_LEVEL_TRACE,NULL,FORMAT,##ARGS)
 #define ntfs_log_enter(FORMAT, ARGS...) ntfs_log_nop(__FUNCTION__,__FILE__,__LINE__,NTFS_LOG_LEVEL_ENTER,NULL,FORMAT,##ARGS)
 #define ntfs_log_leave(FORMAT, ARGS...) ntfs_log_nop(__FUNCTION__,__FILE__,__LINE__,NTFS_LOG_LEVEL_LEAVE,NULL,FORMAT,##ARGS)
-#endif /* DEBUG */
+#endif /* NTFS_DEBUG */
 
 void ntfs_log_early_error(const char *format, ...)
                 __attribute__((format(printf, 1, 2)));
