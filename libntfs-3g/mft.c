@@ -181,10 +181,10 @@ int ntfs_mft_records_write(const ntfs_volume *vol, const MFT_REF mref,
 				vol->mft_record_size_bits);
 			return -1;
 		}
-		bmirr = ntfs_malloc(cnt * vol->mft_record_size);
+		bmirr = ntfs_malloc((size_t)cnt * vol->mft_record_size);
 		if (!bmirr)
 			return -1;
-		memcpy(bmirr, b, cnt * vol->mft_record_size);
+		memcpy(bmirr, b, (size_t)cnt * vol->mft_record_size);
 	}
 	bw = ntfs_attr_mst_pwrite(vol->mft_na, m << vol->mft_record_size_bits,
 			count, vol->mft_record_size, b);
@@ -604,7 +604,7 @@ static int ntfs_mft_bitmap_find_free_rec(ntfs_volume *vol, ntfs_inode *base_ni)
 		/* Cap size to pass_end. */
 		ofs = data_pos >> 3;
 		ll = ((pass_end + 7) >> 3) - ofs;
-		if (size > ll)
+		if (ll > 0 && size > ll)
 			size = ll;
 		ll = ntfs_attr_pread(mftbmp_na, ofs, size, buf);
 		if (ll < 0) {
@@ -1074,7 +1074,7 @@ static int ntfs_mft_data_extend_allocation(ntfs_volume *vol)
 	if (!min_nr)
 		min_nr = 1;
 	/* Want to allocate 16 mft records worth of clusters. */
-	nr = vol->mft_record_size << 4 >> vol->cluster_size_bits;
+	nr = (s64)vol->mft_record_size << 4 >> vol->cluster_size_bits;
 	if (!nr)
 		nr = min_nr;
 	
@@ -1439,6 +1439,10 @@ ntfs_inode *ntfs_mft_rec_alloc(ntfs_volume *vol, BOOL mft_data)
 	mftbmp_na = vol->mftbmp_na;
 
 	base_ni = mft_na->ni;
+	if (!base_ni) {
+		ntfs_log_error("$MFT base ni is NULL\n");
+		goto err_out;
+	}
 
 	/*
 	 * The first extent containing $MFT:$AT_DATA is better located
@@ -1620,7 +1624,7 @@ err_out:
 	if (!errno)
 		errno = EIO;
 	ni = NULL;
-	goto out;	
+	goto out;
 }
 
 /**
