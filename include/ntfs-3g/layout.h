@@ -32,6 +32,13 @@
 #define magicNTFS	const_cpu_to_le64(0x202020205346544e)	/* "NTFS    " */
 #define NTFS_SB_MAGIC	0x5346544e				/* 'NTFS' */
 
+/**
+ * All the structures below should be packed
+ */
+#if defined(_MSC_VER)
+__pragma(pack(push, 1))
+#endif
+
 /*
  * Location of bootsector on partition:
  *	The standard NTFS_BOOT_SECTOR is on sector 0 of the partition.
@@ -64,6 +71,8 @@ typedef struct {
 /* sizeof() = 25 (0x19) bytes */
 } __attribute__((__packed__)) BIOS_PARAMETER_BLOCK;
 
+_Static_assert(sizeof(BIOS_PARAMETER_BLOCK) == 25, "Incorrect BIOS_PARAMETER_BLOCK size");
+
 /**
  * struct NTFS_BOOT_SECTOR - NTFS boot sector structure.
  */
@@ -93,6 +102,8 @@ typedef struct {
 					   0xaa55 in little endian. */
 /* sizeof() = 512 (0x200) bytes */
 } __attribute__((__packed__)) NTFS_BOOT_SECTOR;
+
+_Static_assert(sizeof(NTFS_BOOT_SECTOR) == 512, "Incorrect NTFS_BOOT_SECTOR size");
 
 /**
  * enum NTFS_RECORD_TYPES -
@@ -369,7 +380,7 @@ typedef struct {
 /* 20*/	le16 attrs_offset;	/* Byte offset to the first attribute in this
 				   mft record from the start of the mft record.
 				   NOTE: Must be aligned to 8-byte boundary. */
-/* 22*/	MFT_RECORD_FLAGS flags;	/* Bit array of MFT_RECORD_FLAGS. When a file
+/* 22*/	le16 flags;	/* Bit array of MFT_RECORD_FLAGS. When a file
 				   is deleted, the MFT_RECORD_IN_USE flag is
 				   set to zero. */
 /* 24*/	le32 bytes_in_use;	/* Number of bytes used in this mft record.
@@ -412,6 +423,8 @@ typedef struct {
  */
 } __attribute__((__packed__)) MFT_RECORD;
 
+_Static_assert(sizeof(MFT_RECORD) == 48, "Incorrect MFT_RECORD size");
+
 /**
  * struct MFT_RECORD_OLD - An MFT record layout (NTFS <=3.0)
  *
@@ -444,7 +457,7 @@ typedef struct {
 /* 20*/	le16 attrs_offset;	/* Byte offset to the first attribute in this
 				   mft record from the start of the mft record.
 				   NOTE: Must be aligned to 8-byte boundary. */
-/* 22*/	MFT_RECORD_FLAGS flags;	/* Bit array of MFT_RECORD_FLAGS. When a file
+/* 22*/	le16 flags;	/* Bit array of MFT_RECORD_FLAGS. When a file
 				   is deleted, the MFT_RECORD_IN_USE flag is
 				   set to zero. */
 /* 24*/	le32 bytes_in_use;	/* Number of bytes used in this mft record.
@@ -483,6 +496,8 @@ typedef struct {
  * When reading we obviously use the data from the ntfs record header.
  */
 } __attribute__((__packed__)) MFT_RECORD_OLD;
+
+_Static_assert(sizeof(MFT_RECORD_OLD) == 42, "Incorrect MFT_RECORD_OLD size");
 
 /**
  * enum ATTR_TYPES - System defined attributes (32-bit).
@@ -625,6 +640,8 @@ typedef struct {
 /* sizeof() = 0xa0 or 160 bytes */
 } __attribute__((__packed__)) ATTR_DEF;
 
+_Static_assert(sizeof(ATTR_DEF) == 160, "Incorrect ATTR_DEF size");
+
 /**
  * enum ATTR_FLAGS - Attribute flags (16-bit).
  */
@@ -737,7 +754,7 @@ typedef struct {
 				   array, resident and non-resident attributes
 				   respectively, aligning to an 8-byte
 				   boundary. */
-/* 12*/	ATTR_FLAGS flags;	/* Flags describing the attribute. */
+/* 12*/	le16 flags;			/* ATTR_FLAGS describing the attribute. */
 /* 14*/	le16 instance;		/* The instance of this attribute record. This
 				   number is unique within this mft record (see
 				   MFT_RECORD/next_attribute_instance notes
@@ -753,7 +770,7 @@ typedef struct {
 					       have a name present as this might
 					       not have a length of a multiple
 					       of 8-bytes. */
-/* 22 */		RESIDENT_ATTR_FLAGS resident_flags; /* See above. */
+/* 22 */		u8 resident_flags;	/*RESIDENT_ATTR_FLAGS. */
 /* 23 */		s8 reservedR;	    /* Reserved/alignment to 8-byte
 					       boundary. */
 /* 24 */		void *resident_end[0]; /* Use offsetof(ATTR_RECORD,
@@ -802,10 +819,6 @@ typedef struct {
 /* 56*/			sle64 initialized_size;	/* Byte size of initialized
 				portion of the attribute value. Usually equals
 				data_size. */
-/* 64 */		void *non_resident_end[0]; /* Use offsetof(ATTR_RECORD,
-						      non_resident_end) to get
-						      size of a non resident
-						      attribute. */
 /* sizeof(uncompressed attr) = 64*/
 /* 64*/			sle64 compressed_size;	/* Byte size of the attribute
 				value after compression. Only present when
@@ -819,6 +832,8 @@ typedef struct {
 		} __attribute__((__packed__));
 	} __attribute__((__packed__));
 } __attribute__((__packed__)) ATTR_RECORD;
+
+_Static_assert(sizeof(ATTR_RECORD) == 72, "Incorrect ATTR_RECORD size");
 
 typedef ATTR_RECORD ATTR_REC;
 
@@ -989,6 +1004,8 @@ typedef struct {
 /* sizeof() = 72 bytes (NTFS 3.0) */
 } __attribute__((__packed__)) STANDARD_INFORMATION;
 
+_Static_assert(sizeof(STANDARD_INFORMATION) == 72, "Incorrect STANDARD_INFORMATION size");
+
 /**
  * struct ATTR_LIST_ENTRY - Attribute: Attribute list (0x20).
  *
@@ -1049,6 +1066,8 @@ typedef struct {
 				   name. */
 /* sizeof() = 26 + (attribute_name_length * 2) bytes */
 } __attribute__((__packed__)) ATTR_LIST_ENTRY;
+
+_Static_assert(sizeof(ATTR_LIST_ENTRY) == 26, "Incorrect ATTR_LIST_ENTRY size");
 
 /*
  * The maximum allowed length for a file name.
@@ -1122,7 +1141,7 @@ typedef struct {
 					   multiple of the cluster size. */
 /* 30*/	sle64 data_size;			/* Byte size of actual data in data
 					   attribute. */
-/* 38*/	FILE_ATTR_FLAGS file_attributes;	/* Flags describing the file. */
+/* 38*/	le32 file_attributes;	/* FILE_ATTR_FLAGS describing the file. */
 /* 3c*/	union {
 	/* 3c*/	struct {
 		/* 3c*/	le16 packed_ea_size;	/* Size of the buffer needed to
@@ -1137,12 +1156,40 @@ typedef struct {
 	} __attribute__((__packed__));
 /* 40*/	u8 file_name_length;			/* Length of file name in
 						   (Unicode) characters. */
-/* 41*/	FILE_NAME_TYPE_FLAGS file_name_type;	/* Namespace of the file name.*/
+/* 41*/	u8 file_name_type;	/* FILE_NAME_TYPE_FLAGS namespace.*/
 /* 42*/	ntfschar file_name[0];			/* File name in Unicode. */
 } __attribute__((__packed__)) FILE_NAME_ATTR;
 
+_Static_assert(sizeof(FILE_NAME_ATTR) == 0x42, "Incorrect FILE_NAME_ATTR size");
+
 /**
- * struct NTFS_GUID - This structure stores globally unique identifiers (GUID).
+ * Same structure as above, but without the zero sized array
+ * for compatibility with MSVC compilers.
+ */
+typedef struct {
+	leMFT_REF parent_directory;
+	sle64 creation_time;
+	sle64 last_data_change_time;
+	sle64 last_mft_change_time;
+	sle64 last_access_time;
+	sle64 allocated_size;
+	sle64 data_size;
+	u32 file_attributes;
+	union {
+		struct {
+			le16 packed_ea_size;
+			le16 reserved;
+		} __attribute__((__packed__));
+		le32 reparse_point_tag;
+	} __attribute__((__packed__));
+	u8 file_name_length;
+	u8 file_name_type;
+} __attribute__((__packed__)) FILE_NAME_ATTR_BASE;
+
+_Static_assert(sizeof(FILE_NAME_ATTR_BASE) == 0x42, "Incorrect FILE_NAME_ATTR_BASE size");
+
+/**
+ * struct NTFS_GUID - GUID structures store globally unique identifiers (GUID).
  *
  * A GUID is a 128-bit value consisting of one group of eight hexadecimal
  * digits, followed by three groups of four hexadecimal digits each, followed
@@ -1161,6 +1208,8 @@ typedef struct {
 			   hexadecimal digits. The remaining six bytes are the
 			   final 12 hexadecimal digits. */
 } __attribute__((__packed__)) NTFS_GUID;
+
+_Static_assert(sizeof(NTFS_GUID) == 0x10, "Incorrect NTFS_GUID size");
 
 /**
  * struct OBJ_ID_INDEX_DATA - FILE_Extend/$ObjId contains an index named $O.
@@ -1364,6 +1413,8 @@ typedef union {
 	u8 value[6];			/* Value as individual bytes. */
 } __attribute__((__packed__)) SID_IDENTIFIER_AUTHORITY;
 
+_Static_assert(sizeof(SID_IDENTIFIER_AUTHORITY) == 6, "Incorrect SID_IDENTIFIER_AUTHORITY size");
+
 /**
  * struct SID -
  *
@@ -1398,6 +1449,8 @@ typedef struct {
 	SID_IDENTIFIER_AUTHORITY identifier_authority;
 	le32 sub_authority[1];		/* At least one sub_authority. */
 } __attribute__((__packed__)) SID;
+
+_Static_assert(sizeof(SID) == 12, "Incorrect SID size");
 
 /**
  * enum SID_CONSTANTS - Current constants for SIDs.
@@ -1661,14 +1714,15 @@ typedef struct {
  */
 typedef struct {
 /*  0	ACE_HEADER; -- Unfolded here as gcc doesn't like unnamed structs. */
-	ACE_TYPES type;		/* Type of the ACE. */
-	ACE_FLAGS flags;	/* Flags describing the ACE. */
+	u8 type;		/* ACE_TYPES type describing the ACE. */
+	u8 flags;		/* ACE_FLAGS describing the ACE. */
 	le16 size;		/* Size in bytes of the ACE. */
-
 /*  4*/	ACCESS_MASK mask;	/* Access mask associated with the ACE. */
 /*  8*/	SID sid;		/* The SID associated with the ACE. */
 } __attribute__((__packed__)) ACCESS_ALLOWED_ACE, ACCESS_DENIED_ACE,
 			       SYSTEM_AUDIT_ACE, SYSTEM_ALARM_ACE;
+
+_Static_assert(sizeof(ACCESS_ALLOWED_ACE) == 20, "Incorrect ACE size");
 
 /**
  * enum OBJECT_ACE_FLAGS - The object ACE flags (32-bit).
@@ -1683,10 +1737,9 @@ typedef enum {
  */
 typedef struct {
 /*  0	ACE_HEADER; -- Unfolded here as gcc doesn't like unnamed structs. */
-	ACE_TYPES type;		/* Type of the ACE. */
-	ACE_FLAGS flags;	/* Flags describing the ACE. */
+	u8 type;		/* ACE_TYPES type describing the ACE. */
+	u8 flags;		/* ACE_FLAGS describing the ACE. */
 	le16 size;		/* Size in bytes of the ACE. */
-
 /*  4*/	ACCESS_MASK mask;	/* Access mask associated with the ACE. */
 /*  8*/	OBJECT_ACE_FLAGS object_flags;	/* Flags describing the object ACE. */
 /* 12*/	NTFS_GUID object_type;
@@ -1696,6 +1749,8 @@ typedef struct {
 			       ACCESS_DENIED_OBJECT_ACE,
 			       SYSTEM_AUDIT_OBJECT_ACE,
 			       SYSTEM_ALARM_OBJECT_ACE;
+
+_Static_assert(sizeof(ACCESS_ALLOWED_OBJECT_ACE) == 56, "Incorrect OBJECT_ACE size");
 
 /**
  * struct ACL - An ACL is an access-control list (ACL).
@@ -1714,6 +1769,8 @@ typedef struct {
 	le16 alignment2;
 /* sizeof() = 8 bytes */
 } __attribute__((__packed__)) ACL;
+
+_Static_assert(sizeof(ACL) == 8, "Incorrect ACL size");
 
 /**
  * enum ACL_CONSTANTS - Current constants for ACLs.
@@ -1807,8 +1864,8 @@ typedef enum {
 typedef struct {
 	u8 revision;	/* Revision level of the security descriptor. */
 	u8 alignment;
-	SECURITY_DESCRIPTOR_CONTROL control; /* Flags qualifying the type of
-			   the descriptor as well as the following fields. */
+	le16 control; /* SECURITY_DESCRIPTOR_CONTROL flags qualifying the
+			    type of the descriptor as well as the following fields. */
 	le32 owner;	/* Byte offset to a SID representing an object's
 			   owner. If this is NULL, no owner SID is present in
 			   the descriptor. */
@@ -1826,6 +1883,8 @@ typedef struct {
 /* sizeof() = 0x14 bytes */
 } __attribute__((__packed__)) SECURITY_DESCRIPTOR_RELATIVE;
 
+_Static_assert(sizeof(SECURITY_DESCRIPTOR_RELATIVE) == 0x14, "Incorrect SECURITY_DESCRIPTOR_RELATIVE size");
+
 /**
  * struct SECURITY_DESCRIPTOR - Absolute security descriptor.
  *
@@ -1839,8 +1898,8 @@ typedef struct {
 typedef struct {
 	u8 revision;	/* Revision level of the security descriptor. */
 	u8 alignment;
-	SECURITY_DESCRIPTOR_CONTROL control;	/* Flags qualifying the type of
-			   the descriptor as well as the following fields. */
+	le16 control;	/* SECURITY_DESCRIPTOR_CONTROL flags qualifying the
+			   type of the descriptor as well as the following fields. */
 	SID *owner;	/* Points to a SID representing an object's owner. If
 			   this is NULL, no owner SID is present in the
 			   descriptor. */
@@ -1936,6 +1995,8 @@ typedef struct {
 	le32 length;	   /* Size in bytes of this entry in $SDS stream. */
 } __attribute__((__packed__)) SECURITY_DESCRIPTOR_HEADER;
 
+_Static_assert(sizeof(SECURITY_DESCRIPTOR_HEADER) == 20, "Incorrect SECURITY_DESCRIPTOR_HEADER size");
+
 /**
  * struct SDH_INDEX_DATA -
  */
@@ -1947,6 +2008,8 @@ typedef struct {
 	le32 reserved_II;   /* Padding - always unicode "II" or zero. This field
 			      isn't counted in INDEX_ENTRY's data_length. */
 } __attribute__((__packed__)) SDH_INDEX_DATA;
+
+_Static_assert(sizeof(SDH_INDEX_DATA) == 24, "Incorrect SDH_INDEX_DATA size");
 
 /**
  * struct SII_INDEX_DATA -
@@ -1976,6 +2039,8 @@ typedef struct {
 /* 20*/	SECURITY_DESCRIPTOR_RELATIVE sid; /* The self-relative security
 					     descriptor. */
 } __attribute__((__packed__)) SDS_ENTRY;
+
+_Static_assert(sizeof(SDS_ENTRY) == 40, "Incorrect SDS_ENTRY size");
 
 /**
  * struct SII_INDEX_KEY - The index entry key used in the $SII index.
@@ -2034,8 +2099,10 @@ typedef struct {
 	le64 reserved;		/* Not used (yet?). */
 	u8 major_ver;		/* Major version of the ntfs format. */
 	u8 minor_ver;		/* Minor version of the ntfs format. */
-	VOLUME_FLAGS flags;	/* Bit array of VOLUME_* flags. */
+	le16 flags;			/* Bit array of VOLUME_* flags. */
 } __attribute__((__packed__)) VOLUME_INFORMATION;
+
+_Static_assert(sizeof(VOLUME_INFORMATION) == 12, "Incorrect VOLUME_INFORMATION size");
 
 /**
  * struct DATA_ATTR - Attribute: Data attribute (0x80).
@@ -2097,10 +2164,12 @@ typedef struct {
 	   by the corresponding INDEX_ROOT attribute minus the INDEX_BLOCK 
 	   size not counting the INDEX_HEADER part (i.e. minus -24).
 	 */
-/* 12*/	INDEX_HEADER_FLAGS ih_flags;	/* Bit field of INDEX_HEADER_FLAGS.  */
+/* 12*/	u8 ih_flags;	/* Bit field of INDEX_HEADER_FLAGS.  */
 /* 13*/	u8 reserved[3];			/* Reserved/align to 8-byte boundary.*/
 /* sizeof() == 16 */
 } __attribute__((__packed__)) INDEX_HEADER;
+
+_Static_assert(sizeof(INDEX_HEADER) == 16, "Incorrect INDEX_HEADER size");
 
 /**
  * struct INDEX_ROOT - Attribute: Index root (0x90).
@@ -2141,6 +2210,8 @@ typedef struct {
 /* sizeof()= 32 bytes */
 } __attribute__((__packed__)) INDEX_ROOT;
 
+_Static_assert(sizeof(INDEX_ROOT) == 32, "Incorrect INDEX_ROOT size");
+
 /**
  * struct INDEX_BLOCK - Attribute: Index allocation (0xa0).
  *
@@ -2171,6 +2242,8 @@ typedef struct {
  * When reading use the data from the ntfs record header.
  */
 } __attribute__((__packed__)) INDEX_BLOCK;
+
+_Static_assert(sizeof(INDEX_BLOCK) == 40, "Incorrect INDEX_BLOCK size");
 
 typedef INDEX_BLOCK INDEX_ALLOCATION;
 
@@ -2240,7 +2313,7 @@ typedef enum {
  */
 typedef struct {
 	le32 version;		/* Currently equals 2. */
-	QUOTA_FLAGS flags;	/* Flags describing this quota entry. */
+	le32 flags;			/* QUOTA_FLAGS describing this quota entry. */
 	le64 bytes_used;		/* How many bytes of the quota are in use. */
 	sle64 change_time;	/* Last time this quota entry was changed. */
 	sle64 threshold;		/* Soft quota (-1 if not limited). */
@@ -2256,6 +2329,8 @@ typedef struct {
 				   a multiple of 8 and the padding is counted in
 				   the INDEX_ENTRY's data_length. */
 } __attribute__((__packed__)) QUOTA_CONTROL_ENTRY;
+
+_Static_assert(sizeof(QUOTA_CONTROL_ENTRY) == 60, "Incorrect QUOTA_CONTROL_ENTRY size");
 
 /**
  * struct QUOTA_O_INDEX_DATA -
@@ -2309,10 +2384,12 @@ typedef struct {
 	} __attribute__((__packed__));
 /*  8*/	le16 length;
 /* 10*/	le16 key_length;
-/* 12*/	INDEX_ENTRY_FLAGS flags;
+/* 12*/	le16 flags;		/* INDEX_ENTRY_FLAGS */
 /* 14*/	le16 reserved;
 /* sizeof() = 16 bytes */
 } __attribute__((__packed__)) INDEX_ENTRY_HEADER;
+
+_Static_assert(sizeof(INDEX_ENTRY_HEADER) == 16, "Incorrect INDEX_ENTRY_HEADER size");
 
 /**
  * struct INDEX_ENTRY - This is an index entry.
@@ -2344,7 +2421,7 @@ typedef struct {
 /* 10*/ le16 key_length;		 /* Byte size of the key value, which is in the
 				    index entry. It follows field reserved. Not
 				    multiple of 8-bytes. */
-/* 12*/	INDEX_ENTRY_FLAGS ie_flags; /* Bit field of INDEX_ENTRY_* flags. */
+/* 12*/	le16 ie_flags; /* Bit field of INDEX_ENTRY_FLAGS. */
 /* 14*/	le16 reserved;		 /* Reserved/align to 8-byte boundary. */
 /*	End of INDEX_ENTRY_HEADER */
 /* 16*/	union {		/* The key of the indexed attribute. NOTE: Only present
@@ -2380,6 +2457,9 @@ typedef struct {
 			   (char*)ie + le16_to_cpu(ie->length) - sizeof(VCN)
 	*/
 } __attribute__((__packed__)) INDEX_ENTRY;
+
+/* The largest element of the key union is FILE_NAME_ATTR */
+_Static_assert(sizeof(INDEX_ENTRY) == (16 + sizeof(FILE_NAME_ATTR)), "Incorrect INDEX_ENTRY size");
 
 /**
  * struct BITMAP_ATTR - Attribute: Bitmap (0xb0).
@@ -2469,6 +2549,8 @@ typedef struct {
 	u8 reparse_data[0];		/* Meaning depends on reparse_tag. */
 } __attribute__((__packed__)) REPARSE_POINT;
 
+_Static_assert(sizeof(REPARSE_POINT) == 8, "Incorrect REPARSE_POINT size");
+
 /**
  * struct EA_INFORMATION - Attribute: Extended attribute information (0xd0).
  *
@@ -2485,6 +2567,8 @@ typedef struct {
 				   byte size of the unpacked extended
 				   attributes. */
 } __attribute__((__packed__)) EA_INFORMATION;
+
+_Static_assert(sizeof(EA_INFORMATION) == 8, "Incorrect EA_INFORMATION size");
 
 /**
  * enum EA_FLAGS - Extended attribute flags (8-bit).
@@ -2507,14 +2591,27 @@ typedef enum {
  */
 typedef struct {
 	le32 next_entry_offset;	/* Offset to the next EA_ATTR. */
-	EA_FLAGS flags;		/* Flags describing the EA. */
+	u8 flags;		/* EA_FLAGS describing the EA. */
 	u8 name_length;		/* Length of the name of the extended
 				   attribute in bytes. */
 	le16 value_length;	/* Byte size of the EA's value. */
-	u8 name[0];		/* Name of the EA. */
-	u8 value[0];		/* The value of the EA. Immediately
-				   follows the name. */
+	u8 name_and_value[0]; /* Name/value data of the EA. */
 } __attribute__((__packed__)) EA_ATTR;
+
+_Static_assert(sizeof(EA_ATTR) == 8, "Incorrect EA_ATTR size");
+
+/**
+ * Same structure as above, but without the zero sized array
+ * for compatibility with MSVC compilers.
+ */
+typedef struct {
+	le32 next_entry_offset;
+	u8 flags;
+	u8 name_length;
+	le16 value_length;
+} __attribute__((__packed__)) EA_ATTR_BASE;
+
+_Static_assert(sizeof(EA_ATTR_BASE) == 8, "Incorrect EA_ATTR_BASE size");
 
 /**
  * struct PROPERTY_SET - Attribute: Property set (0xf0).
@@ -2524,6 +2621,7 @@ typedef struct {
  */
 typedef struct {
 	/* Irrelevant as feature unused. */
+	u8 unused[0];		/* For MSVC */
 } __attribute__((__packed__)) PROPERTY_SET;
 
 /**
@@ -2539,6 +2637,7 @@ typedef struct {
  */
 typedef struct {
 	/* Can be anything the creator chooses. */
+	u8 unused[0];		/* For MSVC */
 } __attribute__((__packed__)) LOGGED_UTILITY_STREAM;
 
 /*
@@ -2594,6 +2693,8 @@ typedef struct {
 	le32 reserved;		/* Reserved. */
 } __attribute__((__packed__)) EFS_ATTR_HEADER;
 
+_Static_assert(sizeof(EFS_ATTR_HEADER) == 76, "Incorrect EFS_ATTR_HEADER size");
+
 /**
  * struct EFS_DF_ARRAY_HEADER -
  */
@@ -2615,6 +2716,8 @@ typedef struct {
 				   the data decryption/recovery field. */
 /* 16*/	le32 unknown1;		/* always 0?  Might be just padding. */
 } __attribute__((__packed__)) EFS_DF_HEADER;
+
+_Static_assert(sizeof(EFS_DF_HEADER) == 20, "Incorrect EFS_DF_HEADER size");
 
 /**
  * struct EFS_DF_CREDENTIAL_HEADER -
@@ -2658,6 +2761,8 @@ typedef struct {
 	} __attribute__((__packed__));
 } __attribute__((__packed__)) EFS_DF_CREDENTIAL_HEADER;
 
+_Static_assert(sizeof(EFS_DF_CREDENTIAL_HEADER) == 28, "Incorrect EFS_DF_CREDENTIAL_HEADER size");
+
 typedef EFS_DF_CREDENTIAL_HEADER EFS_DF_CRED_HEADER;
 
 /**
@@ -2679,19 +2784,17 @@ typedef struct {
 					   known as lpDisplayInformation.) */
 } __attribute__((__packed__)) EFS_DF_CERTIFICATE_THUMBPRINT_HEADER;
 
+_Static_assert(sizeof(EFS_DF_CERTIFICATE_THUMBPRINT_HEADER) == 20, "Incorrect EFS_DF_CERTIFICATE_THUMBPRINT_HEADER size");
+
 typedef EFS_DF_CERTIFICATE_THUMBPRINT_HEADER EFS_DF_CERT_THUMBPRINT_HEADER;
 
-typedef enum {
-	INTX_SYMBOLIC_LINK =
-		const_cpu_to_le64(0x014B4E4C78746E49ULL), /* "IntxLNK\1" */
-	INTX_CHARACTER_DEVICE =
-		const_cpu_to_le64(0x0052484378746E49ULL), /* "IntxCHR\0" */
-	INTX_BLOCK_DEVICE =
-		const_cpu_to_le64(0x004B4C4278746E49ULL), /* "IntxBLK\0" */
-} INTX_FILE_TYPES;
+/* MSVC does not support 64-bit enum */
+#define INTX_SYMBOLIC_LINK    const_cpu_to_le64(0x014B4E4C78746E49ULL) /* "IntxLNK\1" */
+#define INTX_CHARACTER_DEVICE const_cpu_to_le64(0x0052484378746E49ULL) /* "IntxCHR\0" */
+#define INTX_BLOCK_DEVICE     const_cpu_to_le64(0x004B4C4278746E49ULL) /* "IntxBLK\0" */
 
 typedef struct {
-	INTX_FILE_TYPES magic;		/* Intx file magic. */
+	le64 magic;				/* Intx file magic. */
 	union {
 		/* For character and block devices. */
 		struct {
@@ -2703,5 +2806,9 @@ typedef struct {
 		ntfschar target[0];
 	} __attribute__((__packed__));
 } __attribute__((__packed__)) INTX_FILE;
+
+#if defined(_MSC_VER)
+__pragma(pack(pop))
+#endif
 
 #endif /* defined _NTFS_LAYOUT_H */

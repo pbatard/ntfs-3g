@@ -131,10 +131,12 @@ typedef enum {
 /*
  *	Force alignment in a struct if required by processor
  */
+#ifndef _MSC_VER
 union ALIGNMENT {
 	u64 u64align;
 	void *ptralign;
 } ;
+#endif
 
 #endif /* defined _NTFS_TYPES_H */
 
