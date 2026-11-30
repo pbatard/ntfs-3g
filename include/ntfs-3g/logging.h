@@ -34,9 +34,19 @@
 #include "types.h"
 #include "compat.h"
 
+#ifndef UEFI_DRIVER
+#define ntfs_va_list   va_list
+#define ntfs_va_start  va_start
+#define ntfs_va_end    va_end
+#else /* UEFI_DRIVER */
+#define ntfs_va_list   VA_LIST
+#define ntfs_va_start  VA_START
+#define ntfs_va_end    VA_END
+#endif /* UEFI_DRIVER */
+
 /* Function prototype for the logging handlers */
 typedef int (ntfs_log_handler)(const char *function, const char *file, int line,
-	u32 level, void *data, const char *format, va_list args);
+	u32 level, void *data, const char *format, ntfs_va_list args);
 
 /* Set the logging handler from one of the functions, below. */
 void ntfs_log_set_handler(ntfs_log_handler *handler 
@@ -49,6 +59,7 @@ ntfs_log_handler ntfs_log_handler_null    __attribute__((format(printf, 6, 0)));
 ntfs_log_handler ntfs_log_handler_stdout  __attribute__((format(printf, 6, 0)));
 ntfs_log_handler ntfs_log_handler_outerr  __attribute__((format(printf, 6, 0)));
 ntfs_log_handler ntfs_log_handler_stderr  __attribute__((format(printf, 6, 0)));
+ntfs_log_handler ntfs_log_handler_uefi    __attribute__((format(printf, 6, 0)));
 
 /* Enable/disable certain log levels */
 u32 ntfs_log_set_levels(u32 levels);
@@ -63,7 +74,11 @@ u32 ntfs_log_get_flags(void);
 /* Turn command-line options into logging flags */
 BOOL ntfs_log_parse_option(const char *option);
 
-int ntfs_log_redirect(const char *function, const char *file, int line,
+int
+#ifdef UEFI_DRIVER
+EFIAPI
+#endif
+ntfs_log_redirect(const char *function, const char *file, int line,
 	u32 level, void *data, const char *format, ...)
 	__attribute__((format(printf, 6, 7)));
 
