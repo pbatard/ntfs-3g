@@ -3601,7 +3601,7 @@ int ntfs_attr_inconsistent(const ATTR_RECORD *a, const MFT_REF mref)
 		case AT_OBJECT_ID :
 			if (a->non_resident
 			    || (le32_to_cpu(a->value_length)
-					< sizeof(GUID))) {
+					< sizeof(NTFS_GUID))) {
 				ntfs_log_error("Corrupt object id"
 					" in MFT record %lld\n",
 					(long long)inum);
