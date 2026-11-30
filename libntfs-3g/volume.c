@@ -435,6 +435,7 @@ error_exit:
 		ntfs_inode_close(vol->mft_ni);
 		vol->mft_ni = NULL;
 	}
+	ntfs_free(mb);
 	errno = eo;
 	return -1;
 }
@@ -947,8 +948,8 @@ ntfs_volume *ntfs_device_mount(struct ntfs_device *dev, ntfs_mount_flags flags)
 	ntfs_volume *vol;
 	u8 *m = NULL, *m2 = NULL;
 	ntfs_attr_search_ctx *ctx = NULL;
-	ntfs_inode *ni;
-	ntfs_attr *na;
+	ntfs_inode *ni = NULL;
+	ntfs_attr *na = NULL;
 	ATTR_RECORD *a;
 	VOLUME_INFORMATION *vinf;
 	ntfschar *vname;
@@ -964,8 +965,8 @@ ntfs_volume *ntfs_device_mount(struct ntfs_device *dev, ntfs_mount_flags flags)
 		return NULL;
 
 	/* Load data from $MFT and $MFTMirr and compare the contents. */
-	m  = ntfs_malloc(vol->mftmirr_size << vol->mft_record_size_bits);
-	m2 = ntfs_malloc(vol->mftmirr_size << vol->mft_record_size_bits);
+	m  = ntfs_malloc((size_t)vol->mftmirr_size << vol->mft_record_size_bits);
+	m2 = ntfs_malloc((size_t)vol->mftmirr_size << vol->mft_record_size_bits);
 	if (!m || !m2)
 		goto error_exit;
 
@@ -1281,6 +1282,7 @@ ntfs_volume *ntfs_device_mount(struct ntfs_device *dev, ntfs_mount_flags flags)
 	}
 	/* Done with the $AttrDef mft record. */
 	ntfs_attr_close(na);
+	na = NULL;
 	if (ntfs_inode_close(ni)) {
 		ntfs_log_perror("Failed to close $AttrDef");
 		goto error_exit;
@@ -1338,6 +1340,8 @@ error_exit:
 	eo = errno;
 	if (ctx)
 		ntfs_attr_put_search_ctx(ctx);
+	if (na)
+		ntfs_attr_close(na);
 	free(m);
 	free(m2);
 	__ntfs_volume_release(vol);
@@ -1448,6 +1452,7 @@ ntfs_volume *ntfs_mount(const char *name __attribute__((unused)),
 	 * defined as there are no device operations available in libntfs in
 	 * this case.
 	 */
+	ntfs_log_error("No I/O ops are defined for this platform!\n");
 	errno = EOPNOTSUPP;
 	return NULL;
 #endif
@@ -1995,7 +2000,7 @@ int ntfs_volume_rename(ntfs_volume *vol, const ntfschar *label, int label_len)
 			else if (written != label_len) {
 				err = EIO;
 				ntfs_log_error("Partial write when writing "
-					"$VOLUME_NAME data.");
+					"$VOLUME_NAME data.\n");
 				goto err_out;
 
 			}

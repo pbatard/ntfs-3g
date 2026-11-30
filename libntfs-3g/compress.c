@@ -785,14 +785,26 @@ s64 ntfs_compressed_attr_pread(ntfs_attr *na, s64 pos, s64 count, void *b)
 	unsigned int cb_clusters;
 	s64 nr_cbs;
 
+	if (!na || !na->ni) {
+		errno = EINVAL;
+		return -1;
+	}
+
 	ntfs_log_trace("Entering for inode 0x%llx, attr 0x%lx, pos 0x%llx, "
 		"count 0x%llx.\n",
 		(unsigned long long) ((na && na->ni) ? na->ni->mft_no : 0),
 		(unsigned long) (na ? le32_to_cpu(na->type) : 0),
 		(long long) pos,
 		(long long) count);
-
-	if (!na || !na->ni || !na->ni->vol || !b
+	data_flags = na->data_flags;
+	compression = na->ni->flags & FILE_ATTR_COMPRESSED;
+	ntfs_log_trace("Entering for inode 0x%llx, attr 0x%lx, pos 0x%llx, "
+		"count 0x%llx.\n",
+		(unsigned long long) ((na && na->ni) ? na->ni->mft_no : 0),
+		(unsigned long) (na ? le32_to_cpu(na->type) : 0),
+		(long long) pos,
+		(long long) count);
+	if (!na->ni->vol || !b
 			|| ((na->data_flags & ATTR_COMPRESSION_MASK)
 				!= ATTR_IS_COMPRESSED)
 			|| pos < 0 || count < 0) {
@@ -1074,7 +1086,6 @@ static u32 read_clusters(ntfs_volume *vol, const runlist_element *rl,
 		xgot = ntfs_pread(vol->dev, xpos, count, xinbuf);
 		if (xgot == count) {
 			got += count;
-			xpos += count;
 			xinbuf += count;
 			xrl++;
 		}
@@ -1116,7 +1127,6 @@ static s32 write_clusters(ntfs_volume *vol, const runlist_element *rl,
 		xput = ntfs_pwrite(vol->dev, xpos, count, xoutbuf);
 		if (xput == count) {
 			put += count;
-			xpos += count;
 			xoutbuf += count;
 			xrl++;
 		}
@@ -1381,7 +1391,7 @@ static int ntfs_compress_overwr_free(ntfs_attr *na, runlist_element *rl,
       			}
       			frl++;
    		}
-		na->compressed_size -= freed << vol->cluster_size_bits;
+		na->compressed_size -= (s64)freed << vol->cluster_size_bits;
 		switch (holes) {
 		case 0 :
 			/* there are no hole, must insert one */
@@ -1495,7 +1505,7 @@ static int ntfs_compress_overwr_free(ntfs_attr *na, runlist_element *rl,
 			*++xrl = *frl++;
 		}
 		*++xrl = *frl; /* terminator */
-		na->compressed_size -= freed << vol->cluster_size_bits;
+		na->compressed_size -= (s64)freed << vol->cluster_size_bits;
 	}
 	return (res);
 }
@@ -1611,7 +1621,7 @@ static int ntfs_compress_free(ntfs_attr *na, runlist_element *rl,
 				/* free the hole */
 				res = ntfs_cluster_free_from_rl(vol,freerl);
 				if (!res) {
-					na->compressed_size -= freecnt
+					na->compressed_size -= (s64)freecnt
 						<< vol->cluster_size_bits;
 					if (mergeholes) {
 						/* merge with adjacent hole */
@@ -2029,8 +2039,8 @@ int ntfs_compressed_close(ntfs_attr *na, runlist_element *wrl, s64 offs,
 				}
 			} else
 				done = TRUE;
-			free(inbuf);
 		}
+		ntfs_free(inbuf);
 	}
 	if (done && !valid_compressed_run(na,wrl,TRUE,"end compressed close"))
 		done = FALSE;

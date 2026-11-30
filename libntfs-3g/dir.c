@@ -587,10 +587,11 @@ u64 ntfs_inode_lookup_by_mbsname(ntfs_inode *dir_ni, const char *name)
 			{
 				/* Generate unicode name. */
 			uname_len = ntfs_mbstoucs(cached_name, &uname);
-			if (uname_len >= 0)
+			if (uname_len >= 0) {
 				inum = ntfs_inode_lookup_by_name(dir_ni,
 						uname, uname_len);
-			else
+				free(uname);
+			} else
 				inum = (s64)-1;
 		}
 		if (cached_name)
@@ -1495,6 +1496,7 @@ static ntfs_inode *__ntfs_create(ntfs_inode *dir_ni, le32 securid,
 	if (!ni)
 		return NULL;
 #if CACHE_NIDATA_SIZE
+	debug_double_inode(ni->mft_no, 1);
 	ntfs_inode_invalidate(dir_ni->vol, ni->mft_no);
 #endif
 	special_files = dir_ni->vol->special_files;	
@@ -2150,6 +2152,7 @@ search:
 	free(ni->extent_nis);
 	ni->nr_extents = 0;
 	ni->extent_nis = (ntfs_inode**)NULL;
+	debug_double_inode(ni->mft_no, 0);
 #else
 	while (ni->nr_extents)
 		if (ntfs_mft_record_free(ni->vol, *(ni->extent_nis))) {
@@ -2158,7 +2161,6 @@ search:
 					"Leaving inconsistent metadata.\n");
 		}
 #endif
-	debug_double_inode(ni->mft_no,0);
 	if (ntfs_mft_record_free(ni->vol, ni)) {
 		err = errno;
 		ntfs_log_error("Failed to free base MFT record.  "
@@ -2713,6 +2715,8 @@ int ntfs_set_ntfs_dos_name(ntfs_inode *ni, ntfs_inode *dir_ni,
 	    || ntfs_forbidden_names(ni->vol,shortname,shortlen,TRUE)) {
 		ntfs_inode_close_in_dir(ni,dir_ni);
 		ntfs_inode_close(dir_ni);
+		if (shortlen >= 0)
+			ntfs_free(shortname);
 		res = -errno;
 		return res;
 	}

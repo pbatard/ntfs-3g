@@ -354,6 +354,8 @@ int ntfs_inode_real_close(ntfs_inode *ni)
 		base_ni = ni->base_ni;
 		for (i = 0; i < base_ni->nr_extents; ++i) {
 			tmp_nis = base_ni->extent_nis;
+			if (tmp_nis == NULL)
+				break;
 			if (tmp_nis[i] != ni)
 				continue;
 			/* Found it. Disconnect. */
@@ -453,6 +455,50 @@ void ntfs_inode_invalidate(ntfs_volume *vol, const MFT_REF mref)
 }
 
 #endif
+
+#ifdef DEBUG_DOUBLE_INODE
+
+/* Max number of inodes tracked for debugging */
+#define DEBUG_TABLE_SIZE 256
+
+/*
+ *		Keep track of inodes that are opened/closed.
+ *	Open/close should be balanced and an inode should not
+ *	be opened twice if it is being cached.
+ */
+void debug_double_inode(u64 inum, int add)
+{
+	static u64 table[DEBUG_TABLE_SIZE] = { 0 };
+	int i;
+
+	/* System files are protected from being cached */
+	if (inum <= 11)
+		return;
+	if (add) {
+		for (i = 0; i < DEBUG_TABLE_SIZE && table[i] != inum; i++);
+		if (i < DEBUG_TABLE_SIZE) {
+			ntfs_log_critical("%s: Illegal double open for inode %lld!\n", __FUNCTION__, inum);
+			while (1);
+		}
+		for (i = 0; i < DEBUG_TABLE_SIZE && table[i] != 0; i++);
+		if (i >= DEBUG_TABLE_SIZE) {
+			ntfs_log_critical("%s: DEBUG_TABLE_SIZE is too small!\n", __FUNCTION__);
+			while (1);
+		}
+		ntfs_log_trace("%s: Added inode %lld\n", __FUNCTION__, inum);
+		table[i] = inum;
+	} else {
+		for (i = 0; i < DEBUG_TABLE_SIZE && table[i] != inum; i++);
+		if (i >= DEBUG_TABLE_SIZE) {
+			ntfs_log_critical("%s: Unbalanced close for inode %lld!\n", __FUNCTION__, inum);
+			while (1);
+		}
+		ntfs_log_trace("%s: Removed inode %lld\n", __FUNCTION__, inum);
+		table[i] = 0;
+	}
+}
+
+#endif /* DEBUG_DOUBLE_INODE */
 
 /*
  *		Open an inode

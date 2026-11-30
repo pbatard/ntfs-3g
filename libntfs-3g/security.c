@@ -287,7 +287,7 @@ int ntfs_sid_to_mbs_size(const SID *sid)
  */
 char *ntfs_sid_to_mbs(const SID *sid, char *sid_str, size_t sid_str_size)
 {
-	size_t cnt;
+	int cnt;
 	char *s;
 	u64 u;
 	int i;
@@ -308,7 +308,7 @@ char *ntfs_sid_to_mbs(const SID *sid, char *sid_str, size_t sid_str_size)
 		if (mbs_size < 0) {
 			return NULL;
 		}
-		cnt = (size_t)mbs_size;
+		cnt = mbs_size;
 		s = (char*)ntfs_malloc(cnt);
 		if (!s)
 			return s;
@@ -3511,7 +3511,7 @@ int ntfs_allowed_access(struct SECURITY_CONTEXT *scx,
 	int perm;
 	int res;
 	int allow;
-	struct stat stbuf;
+	struct stat stbuf = { 0 };
 
 	/*
 	 * Always allow for root unless execution is requested.
@@ -3591,7 +3591,7 @@ int ntfs_allowed_create(struct SECURITY_CONTEXT *scx,
 	int perm;
 	int res;
 	int allow;
-	struct stat stbuf;
+	struct stat stbuf = { 0 };
 
 	/*
 	 * Always allow for root.
@@ -4289,7 +4289,8 @@ static int ntfs_do_default_mapping(struct SECURITY_CONTEXT *scx,
 				scx->mapping[MAPGROUPS] = groupmapping;
 				res = 0;
 			}
-		}
+		} else
+			ntfs_free(sid);
 	}
 	return (res);
 }
@@ -4433,7 +4434,7 @@ int ntfs_build_mapping(struct SECURITY_CONTEXT *scx, const char *usermap_path,
 	if (!usermap_path) usermap_path = MAPPINGFILE;
 	if (usermap_path[0] == '/') {
 		fd = open(usermap_path,O_RDONLY);
-		if (fd > 0) {
+		if (fd >= 0) {
 			firstitem = ntfs_read_mapping(basicread, (void*)&fd);
 			close(fd);
 		} else
@@ -4581,7 +4582,7 @@ int ntfs_open_secure(ntfs_volume *vol)
 		goto err;
 
 	if (ni->mft_no != FILE_Secure) {
-		ntfs_log_error("$Secure does not have expected inode number!");
+		ntfs_log_error("$Secure does not have expected inode number!\n");
 		errno = EINVAL;
 		goto err_close_ni;
 	}

@@ -1195,7 +1195,7 @@ static int ntfs_ib_copy_tail(ntfs_index_context *icx, INDEX_BLOCK *src,
 	int ret;
 	u8 *ies_end;
 	INDEX_ENTRY *ie_head;		/* first entry after the median */
-	u32 tail_size;
+	s32 tail_size;
 	int dst_capacity;
 	INDEX_BLOCK *dst;
 	
@@ -1209,7 +1209,7 @@ static int ntfs_ib_copy_tail(ntfs_index_context *icx, INDEX_BLOCK *src,
 	ie_head = ntfs_ie_get_next(median);
 	
 	ies_end = (u8 *)ntfs_ie_get_end(&src->index);
-	tail_size = (u32)(ies_end - (u8 *)ie_head);
+	tail_size = (s32)(ies_end - (u8 *)ie_head);
 	dst_capacity = (int)(le32_to_cpu(dst->index.allocated_size)
 			     - le32_to_cpu(dst->index.entries_offset));
 
@@ -1999,7 +1999,7 @@ int ntfs_index_rm(ntfs_index_context *icx)
 
 	ntfs_log_trace("Entering\n");
 	
-	if (!icx || (!icx->ib && !icx->ir) || ntfs_ie_end(icx->entry)) {
+	if (!icx || (icx->is_in_root && !icx->ir) || (!icx->is_in_root && !icx->ib) || ntfs_ie_end(icx->entry)) {
 		ntfs_log_error("Invalid arguments.\n");
 		errno = EINVAL;
 		goto err_out;
