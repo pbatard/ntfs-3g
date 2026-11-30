@@ -6,6 +6,7 @@
  * Copyright (c) 2004-2008 Szabolcs Szakacsits
  * Copyright (c) 2005-2007 Yura Pakhuchiy
  * Copyright (c) 2008-2021 Jean-Pierre Andre
+ * Copyright (c) 2021-2026 Pete Batard
  *
  * This program/include file is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License as published
@@ -839,15 +840,6 @@ static const ntfschar dotdot[3] = { const_cpu_to_le16('.'),
 				   const_cpu_to_le16('.'),
 				   const_cpu_to_le16('\0') };
 
-/*
- * union index_union -
- * More helpers for ntfs_readdir().
- */
-typedef union {
-	INDEX_ROOT *ir;
-	INDEX_ALLOCATION *ia;
-} index_union __attribute__((__transparent_union__));
-
 /**
  * enum INDEX_TYPE -
  * More helpers for ntfs_readdir().
@@ -948,9 +940,6 @@ static u32 ntfs_dir_entry_type(ntfs_inode *dir_ni, MFT_REF mref,
  * ntfs_filldir - ntfs specific filldir method
  * @dir_ni:	ntfs inode of current directory
  * @pos:	current position in directory
- * @ivcn_bits:	log(2) of index vcn size
- * @index_type:	specifies whether @iu is an index root or an index allocation
- * @iu:		index root or index block to which @ie belongs
  * @ie:		current index entry
  * @dirent:	context for filldir callback supplied by the caller
  * @filldir:	filldir callback supplied by the caller
@@ -958,9 +947,8 @@ static u32 ntfs_dir_entry_type(ntfs_inode *dir_ni, MFT_REF mref,
  * Pass information specifying the current directory entry @ie to the @filldir
  * callback.
  */
-static int ntfs_filldir(ntfs_inode *dir_ni, s64 *pos, u8 ivcn_bits,
-		const INDEX_TYPE index_type, index_union iu, INDEX_ENTRY *ie,
-		void *dirent, ntfs_filldir_t filldir)
+static int ntfs_filldir(ntfs_inode *dir_ni, s64 *pos,
+		INDEX_ENTRY *ie, void *dirent, ntfs_filldir_t filldir)
 {
 	FILE_NAME_ATTR *fn = &ie->key.file_name;
 	unsigned dt_type;
@@ -971,13 +959,6 @@ static int ntfs_filldir(ntfs_inode *dir_ni, s64 *pos, u8 ivcn_bits,
 
 	ntfs_log_trace("Entering.\n");
 	
-	/* Advance the position even if going to skip the entry. */
-	if (index_type == INDEX_TYPE_ALLOCATION)
-		*pos = (u8*)ie - (u8*)iu.ia + (sle64_to_cpu(
-				iu.ia->index_block_vcn) << ivcn_bits) +
-				dir_ni->vol->mft_record_size;
-	else /* if (index_type == INDEX_TYPE_ROOT) */
-		*pos = (u8*)ie - (u8*)iu.ir;
 	mref = le64_to_cpu(ie->indexed_file);
 	metadata = (MREF(mref) != FILE_root) && (MREF(mref) < FILE_first_user);
 	/* Skip root directory self reference entry. */
@@ -1096,6 +1077,8 @@ err_out:
  * supplied by the caller.
  *
  * Return 0 on success or -1 on error with errno set to the error code.
+ * On success, the value at address 'pos' gets updated to the position of the
+ * next entry in the directory or -1 if no more entries are available.
  *
  * Note: Index blocks are parsed in ascending vcn order, from which follows
  * that the directory entries are not returned sorted.
@@ -1103,7 +1086,7 @@ err_out:
 int ntfs_readdir(ntfs_inode *dir_ni, s64 *pos,
 		void *dirent, ntfs_filldir_t filldir)
 {
-	s64 i_size, br, ia_pos, bmp_pos, ia_start;
+	s64 i_size, br, ia_pos, bmp_pos, ia_start, ia_offset;
 	ntfs_volume *vol;
 	ntfs_attr *ia_na, *bmp_na = NULL;
 	ntfs_attr_search_ctx *ctx = NULL;
@@ -1111,7 +1094,7 @@ int ntfs_readdir(ntfs_inode *dir_ni, s64 *pos,
 	INDEX_ROOT *ir;
 	INDEX_ENTRY *ie;
 	INDEX_ALLOCATION *ia = NULL;
-	int rc, ir_pos, bmp_buf_size, bmp_buf_pos, eo;
+	int rc, ir_pos, bmp_buf_size, eo;
 	u32 index_block_size;
 	u8 index_block_size_bits, index_vcn_size_bits;
 
@@ -1148,16 +1131,16 @@ int ntfs_readdir(ntfs_inode *dir_ni, s64 *pos,
 	rc = 0;
 
 	/* Are we at end of dir yet? */
-	if (*pos >= i_size + vol->mft_record_size)
-		goto done;
+	if (*pos < 0 || *pos >= i_size + vol->mft_record_size)
+		goto EOD;
 
 	/* Emulate . and .. for all directories. */
-	if (!*pos) {
+	if (*pos == 0) {
 		rc = filldir(dirent, dotdot, 1, FILE_NAME_POSIX, *pos,
 				MK_MREF(dir_ni->mft_no,
 				le16_to_cpu(dir_ni->mrec->sequence_number)),
 				NTFS_DT_DIR);
-		if (rc)
+		if (rc < 0)
 			goto err_out;
 		++*pos;
 	}
@@ -1170,9 +1153,11 @@ int ntfs_readdir(ntfs_inode *dir_ni, s64 *pos,
 			goto dir_err_out;
 		}
 
+		if (rc > 0)
+			goto done;
 		rc = filldir(dirent, dotdot, 2, FILE_NAME_POSIX, *pos,
 				parent_mref, NTFS_DT_DIR);
-		if (rc)
+		if (rc < 0)
 			goto err_out;
 		++*pos;
 	}
@@ -1217,15 +1202,20 @@ int ntfs_readdir(ntfs_inode *dir_ni, s64 *pos,
 	}
 
 	index_end = (u8*)&ir->index + le32_to_cpu(ir->index.index_length);
-	/* The first index entry. */
-	ie = (INDEX_ENTRY*)((u8*)&ir->index +
-			le32_to_cpu(ir->index.entries_offset));
+
+	/* Switch from fake pos for '..' to actual pos. */
+	if (*pos == 2)
+		*pos = offsetof(INDEX_ROOT, index) +
+			le32_to_cpu(ir->index.entries_offset);
+
 	/*
 	 * Loop until we exceed valid memory (corruption case) or until we
 	 * reach the last entry or until filldir tells us it has had enough
 	 * or signals an error (both covered by the rc test).
 	 */
-	for (;; ie = (INDEX_ENTRY*)((u8*)ie + le16_to_cpu(ie->length))) {
+	for (;; *pos += le16_to_cpu(ie->length)) {
+		/* Compute index entry from pos. */
+		ie = (INDEX_ENTRY*)((u8*)ir + *pos);
 		ntfs_log_debug("In index root, offset %d.\n", (int)((u8*)ie - (u8*)ir));
 		/* Bounds checks. */
 		if ((u8*)ie < (u8*)ctx->mrec || (u8*)ie +
@@ -1258,9 +1248,13 @@ int ntfs_readdir(ntfs_inode *dir_ni, s64 *pos,
 		 * Submit the directory entry to ntfs_filldir(), which will
 		 * invoke the filldir() callback as appropriate.
 		 */
-		rc = ntfs_filldir(dir_ni, pos, index_vcn_size_bits,
-				INDEX_TYPE_ROOT, ir, ie, dirent, filldir);
-		if (rc) {
+		if (rc > 0) {
+			ntfs_attr_put_search_ctx(ctx);
+			ctx = NULL;
+			goto done;
+		}
+		rc = ntfs_filldir(dir_ni, pos, ie, dirent, filldir);
+		if (rc < 0) {
 			ntfs_attr_put_search_ctx(ctx);
 			ctx = NULL;
 			goto err_out;
@@ -1302,12 +1296,12 @@ skip_index_root:
 		goto dir_err_out;
 	}
 
-	bmp_buf_size = min(bmp_na->data_size - (bmp_pos >> 3), 4096);
+	bmp_buf_size = min(bmp_na->data_size, 4096);
 	bmp = ntfs_malloc(bmp_buf_size);
 	if (!bmp)
 		goto err_out;
 
-	br = ntfs_attr_pread(bmp_na, bmp_pos >> 3, bmp_buf_size, bmp);
+	br = ntfs_attr_pread(bmp_na, 0, bmp_buf_size, bmp);
 	if (br != bmp_buf_size) {
 		if (br != -1)
 			errno = EIO;
@@ -1315,29 +1309,14 @@ skip_index_root:
 		goto err_out;
 	}
 
-	bmp_buf_pos = 0;
 	/* If the index block is not in use find the next one that is. */
-	while (!(bmp[bmp_buf_pos >> 3] & (1 << (bmp_buf_pos & 7)))) {
+	while (!(bmp[bmp_pos >> 3] & (1 << (bmp_pos & 7)))) {
 find_next_index_buffer:
 		bmp_pos++;
-		bmp_buf_pos++;
 		/* If we have reached the end of the bitmap, we are done. */
 		if (bmp_pos >> 3 >= bmp_na->data_size)
 			goto EOD;
 		ia_pos = bmp_pos << index_block_size_bits;
-		if (bmp_buf_pos >> 3 < bmp_buf_size)
-			continue;
-		/* Read next chunk from the index bitmap. */
-		bmp_buf_pos = 0;
-		if ((bmp_pos >> 3) + bmp_buf_size > bmp_na->data_size)
-			bmp_buf_size = bmp_na->data_size - (bmp_pos >> 3);
-		br = ntfs_attr_pread(bmp_na, bmp_pos >> 3, bmp_buf_size, bmp);
-		if (br != bmp_buf_size) {
-			if (br != -1)
-				errno = EIO;
-			ntfs_log_perror("Failed to read from index bitmap attribute");
-			goto err_out;
-		}
 	}
 
 	ntfs_log_debug("Handling index block 0x%llx.\n", (long long)bmp_pos);
@@ -1359,15 +1338,24 @@ find_next_index_buffer:
 	}
 	index_end = (u8*)&ia->index + le32_to_cpu(ia->index.index_length);
 
-	/* The first index entry. */
-	ie = (INDEX_ENTRY*)((u8*)&ia->index +
-			le32_to_cpu(ia->index.entries_offset));
+
+	/* Compute the index allocation offset, which is used below. */
+	ia_offset = sle64_to_cpu(((INDEX_ALLOCATION*)ia)->index_block_vcn);
+	ia_offset <<= index_vcn_size_bits;
+
+	/* Calculate the current pos. */
+	*pos = offsetof(INDEX_ALLOCATION, index) +
+		le32_to_cpu(ia->index.entries_offset) +
+		vol->mft_record_size + ia_offset;
+
 	/*
 	 * Loop until we exceed valid memory (corruption case) or until we
 	 * reach the last entry or until ntfs_filldir tells us it has had
 	 * enough or signals an error (both covered by the rc test).
 	 */
-	for (;; ie = (INDEX_ENTRY*)((u8*)ie + le16_to_cpu(ie->length))) {
+	for (;; *pos += le16_to_cpu(ie->length)) {
+		/* Use pos to compute the index entry. */
+		ie = (INDEX_ENTRY*)((u8*)ia + *pos - vol->mft_record_size - ia_offset);
 		ntfs_log_debug("In index allocation, offset 0x%llx.\n",
 				(long long)ia_start + ((u8*)ie - (u8*)ia));
 		/* Bounds checks. */
@@ -1400,15 +1388,16 @@ find_next_index_buffer:
 		 * Submit the directory entry to ntfs_filldir(), which will
 		 * invoke the filldir() callback as appropriate.
 		 */
-		rc = ntfs_filldir(dir_ni, pos, index_vcn_size_bits,
-				INDEX_TYPE_ALLOCATION, ia, ie, dirent, filldir);
-		if (rc)
+		if (rc > 0)
+			goto done;
+		rc = ntfs_filldir(dir_ni, pos, ie, dirent, filldir);
+		if (rc < 0)
 			goto err_out;
 	}
 	goto find_next_index_buffer;
 EOD:
-	/* We are finished, set *pos to EOD. */
-	*pos = i_size + vol->mft_record_size;
+	/* We are finished, set *pos to negative. */
+	*pos = -1;
 done:
 	free(ia);
 	free(bmp);
@@ -1416,7 +1405,7 @@ done:
 		ntfs_attr_close(bmp_na);
 	if (ia_na)
 		ntfs_attr_close(ia_na);
-	ntfs_log_debug("EOD, *pos 0x%llx, returning 0.\n", (long long)*pos);
+	ntfs_log_debug("done, *pos 0x%llx, returning 0.\n", (long long)*pos);
 	return 0;
 dir_err_out:
 	errno = EIO;
