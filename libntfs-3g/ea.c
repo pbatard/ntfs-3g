@@ -547,13 +547,13 @@ int ntfs_ea_set_wsl_not_symlink(ntfs_inode *ni, mode_t type, dev_t dev)
 	} device;
 	struct EA_WSL {
 		struct EA_LXMOD {	/* always inserted */
-			EA_ATTR base;
+			EA_ATTR_BASE base;
 			char name[sizeof(lxmod)];
 			char value[sizeof(mode)];
 			char stuff[3 & -(sizeof(lxmod) + sizeof(mode))];
 		} mod;
 		struct EA_LXDEV {	/* char or block devices only */
-			EA_ATTR base;
+			EA_ATTR_BASE base;
 			char name[sizeof(lxdev)];
 			char value[sizeof(device)];
 			char stuff[3 & -(sizeof(lxdev) + sizeof(device))];

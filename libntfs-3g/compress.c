@@ -103,7 +103,7 @@ static inline unsigned int ntfs_hash(const u8 *p)
 	u32 str;
 	u32 hash;
 
-#if defined(__i386__) || defined(__x86_64__)
+#if defined(__i386__) || defined(__x86_64__) || defined(_M_IX86) || defined(_M_X64)
 	/* Unaligned access allowed, and little endian CPU.
 	 * Callers ensure that at least 4 (not 3) bytes are remaining.  */
 	str = *(const u32 *)p & 0xFFFFFF;
