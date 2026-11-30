@@ -4,6 +4,7 @@
  * Copyright (c) 2005 Richard Russon
  * Copyright (c) 2005-2008 Szabolcs Szakacsits
  * Copyright (c) 2010      Jean-Pierre Andre
+ * Copyright (c) 2021-2026 Pete Batard
  *
  * This program/include file is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License as published
@@ -52,7 +53,9 @@
 #endif
 
 #ifdef NTFS_DEBUG
+#ifndef UEFI_DRIVER
 static int tab;
+#endif
 #endif
 
 /* Some gcc 3.x, 4.[01].X crash with internal compiler error. */
@@ -88,7 +91,11 @@ static struct ntfs_logging ntfs_log = {
 	NTFS_LOG_LEVEL_PROGRESS,
 	NTFS_LOG_FLAG_ONLYNAME,
 #ifdef NTFS_DEBUG
+#ifdef UEFI_DRIVER
+	ntfs_log_handler_uefi
+#else
 	ntfs_log_handler_outerr
+#endif
 #else
 	ntfs_log_handler_null
 #endif
@@ -198,6 +205,9 @@ u32 ntfs_log_clear_flags(u32 flags)
  *
  * Returns:  "string"  Prefix to be used
  */
+#ifdef UEFI_DRIVER
+static void * ntfs_log_get_stream(u32 level) { return NULL; }
+#else
 static FILE * ntfs_log_get_stream(u32 level)
 {
 	FILE *stream;
@@ -225,6 +235,7 @@ static FILE * ntfs_log_get_stream(u32 level)
 
 	return stream;
 }
+#endif
 
 /**
  * ntfs_log_get_prefix - Default prefixes for logging levels
@@ -314,20 +325,24 @@ void ntfs_log_set_handler(ntfs_log_handler *handler)
  *            0  Message wasn't logged
  *          num  Number of output characters
  */
-int ntfs_log_redirect(const char *function, const char *file,
+int
+#ifdef UEFI_DRIVER
+EFIAPI
+#endif
+ntfs_log_redirect(const char *function, const char *file,
 	int line, u32 level, void *data, const char *format, ...)
 {
 	int olderr = errno;
 	int ret;
-	va_list args;
+	ntfs_va_list args;
 
 	if (!(ntfs_log.levels & level))		/* Don't log this message */
 		return 0;
 
-	va_start(args, format);
+	ntfs_va_start(args, format);
 	errno = olderr;
 	ret = ntfs_log.handler(function, file, line, level, data, format, args);
-	va_end(args);
+	ntfs_va_end(args);
 
 	errno = olderr;
 	return ret;
@@ -360,7 +375,7 @@ int ntfs_log_handler_syslog(const char *function  __attribute__((unused)),
 			    const char *file __attribute__((unused)), 
 			    int line __attribute__((unused)), u32 level, 
 			    void *data __attribute__((unused)), 
-			    const char *format, va_list args)
+			    const char *format, ntfs_va_list args)
 {
 	char logbuf[LOG_LINE_LEN];
 	int ret, olderr = errno;
@@ -398,19 +413,124 @@ out:
 
 void ntfs_log_early_error(const char *format, ...)
 {
-	va_list args;
+	ntfs_va_list args;
 
-	va_start(args, format);
+	ntfs_va_start(args, format);
 #ifdef HAVE_SYSLOG_H
 	openlog("ntfs-3g", LOG_PID, LOG_USER);
 	ntfs_log_handler_syslog(NULL, NULL, 0,
 		NTFS_LOG_LEVEL_ERROR, NULL,
 		format, args);
+#elif defined(UEFI_DRIVER)
+	ntfs_log_handler_uefi(NULL, NULL, 0,
+		NTFS_LOG_LEVEL_ERROR, NULL,
+		format, args);
 #else
 	vfprintf(stderr,format,args);
 #endif
-	va_end(args);
+	ntfs_va_end(args);
 }
+
+/**
+ * ntfs_log_handler_null - Null logging handler (no output)
+ * @function:	Function in which the log line occurred
+ * @file:	File in which the log line occurred
+ * @line:	Line number on which the log line occurred
+ * @level:	Level at which the line is logged
+ * @data:	User specified data, possibly specific to a handler
+ * @format:	printf-style formatting string
+ * @args:	Arguments to be formatted
+ *
+ * This handler produces no output.  It provides a way to temporarily disable
+ * logging, without having to change the levels and flags.
+ *
+ * Returns:  0  Message wasn't logged
+ */
+int ntfs_log_handler_null(const char* function __attribute__((unused)), const char* file __attribute__((unused)),
+	int line __attribute__((unused)), u32 level __attribute__((unused)), void* data __attribute__((unused)),
+	const char* format __attribute__((unused)), ntfs_va_list args __attribute__((unused)))
+{
+	return 0;
+}
+
+/**
+ * ntfs_log_handler_uefi - UEFI logging handler
+ * @function:	Function in which the log line occurred
+ * @file:	File in which the log line occurred
+ * @line:	Line number on which the log line occurred
+ * @level:	Level at which the line is logged
+ * @data:	User specified data, possibly specific to a handler
+ * @format:	printf-style formatting string
+ * @args:	Arguments to be formatted
+ *
+ * A simple UEFI logging handler.
+ *
+ * Returns:  -1  Error occurred
+ *            0  Message wasn't logged
+ *          num  Number of output characters
+ */
+
+#ifdef UEFI_DRIVER
+
+#ifdef __MAKEWITH_GNUEFI
+#include "efilib.h"
+#include "efidebug.h"
+#else
+#include <Library/BaseLib.h>
+#include <Library/DebugLib.h>
+#endif
+
+#define LOG_LINE_LEN 512
+
+int ntfs_log_handler_uefi(const char* function __attribute__((unused)), const char* file __attribute__((unused)),
+	int line __attribute__((unused)), u32 level __attribute__((unused)), void* data __attribute__((unused)),
+	const char* format __attribute__((unused)), ntfs_va_list args __attribute__((unused)))
+{
+	char logbuf[LOG_LINE_LEN];
+	size_t i, ret;
+	char* ascii_format = strdup(format);
+
+	if (ascii_format == NULL)
+		return -1;
+
+	/* Convert %s sequences to %a */
+	for (i = 1; i < strlen(format); i++)
+		if ((ascii_format[i] == 's') && (ascii_format[i - 1] == '%'))
+			ascii_format[i] = 'a';
+
+	ret = AsciiVSPrint(logbuf, LOG_LINE_LEN, ascii_format, args);
+	free(ascii_format);
+	if (ret > 0) {
+		if (ntfs_log.flags & NTFS_LOG_FLAG_PREFIX) {	/* Prefix the output */
+			ret += AsciiStrLen(ntfs_log_get_prefix(level));
+			DEBUG((0xFFFFFFFF, "%a", ntfs_log_get_prefix(level)));
+		}
+		if (ntfs_log.flags & NTFS_LOG_FLAG_FILENAME) {	/* Source filename */
+			ret += AsciiStrLen(file) + 1;
+			DEBUG((0xFFFFFFFF, "%a ", file));
+		}
+		if (ntfs_log.flags & NTFS_LOG_FLAG_LINE)	{ /* Source line number */
+			if (line >= 1000)
+				ret += 7;
+			else if (line >= 100)
+				ret += 6;
+			else if (line >= 10)
+				ret += 5;
+			else
+				ret += 4;
+			DEBUG((0xFFFFFFFF, "(%d) ", line));
+		}
+		if ((ntfs_log.flags & NTFS_LOG_FLAG_FUNCTION) || /* Source function */
+			(level & NTFS_LOG_LEVEL_TRACE) || (level & NTFS_LOG_LEVEL_ENTER)) {
+			ret += AsciiStrLen(function) + 4;
+			DEBUG((0xFFFFFFFF, "%a(): ", function));
+		}
+		DEBUG((0xFFFFFFFF, logbuf));
+	}
+	return (int)ret;
+}
+
+#else /* UEFI_DRIVER */
 
 /**
  * ntfs_log_handler_fprintf - Basic logging handler
@@ -434,7 +554,7 @@ void ntfs_log_early_error(const char *format, ...)
  *          num  Number of output characters
  */
 int ntfs_log_handler_fprintf(const char *function, const char *file,
-	int line, u32 level, void *data, const char *format, va_list args)
+	int line, u32 level, void *data, const char *format, ntfs_va_list args)
 {
 #ifdef NTFS_DEBUG
 	int i;
@@ -489,28 +609,6 @@ int ntfs_log_handler_fprintf(const char *function, const char *file,
 }
 
 /**
- * ntfs_log_handler_null - Null logging handler (no output)
- * @function:	Function in which the log line occurred
- * @file:	File in which the log line occurred
- * @line:	Line number on which the log line occurred
- * @level:	Level at which the line is logged
- * @data:	User specified data, possibly specific to a handler
- * @format:	printf-style formatting string
- * @args:	Arguments to be formatted
- *
- * This handler produces no output.  It provides a way to temporarily disable
- * logging, without having to change the levels and flags.
- *
- * Returns:  0  Message wasn't logged
- */
-int ntfs_log_handler_null(const char *function __attribute__((unused)), const char *file __attribute__((unused)),
-	int line __attribute__((unused)), u32 level __attribute__((unused)), void *data __attribute__((unused)),
-	const char *format __attribute__((unused)), va_list args __attribute__((unused)))
-{
-	return 0;
-}
-
-/**
  * ntfs_log_handler_stdout - All logs go to stdout
  * @function:	Function in which the log line occurred
  * @file:	File in which the log line occurred
@@ -532,7 +630,7 @@ int ntfs_log_handler_null(const char *function __attribute__((unused)), const ch
  *          num  Number of output characters
  */
 int ntfs_log_handler_stdout(const char *function, const char *file,
-	int line, u32 level, void *data, const char *format, va_list args)
+	int line, u32 level, void *data, const char *format, ntfs_va_list args)
 {
 	if (!data)
 		data = stdout;
@@ -563,7 +661,7 @@ int ntfs_log_handler_stdout(const char *function, const char *file,
  *          num  Number of output characters
  */
 int ntfs_log_handler_outerr(const char *function, const char *file,
-	int line, u32 level, void *data, const char *format, va_list args)
+	int line, u32 level, void *data, const char *format, ntfs_va_list args)
 {
 	if (!data)
 		data = ntfs_log_get_stream(level);
@@ -593,7 +691,7 @@ int ntfs_log_handler_outerr(const char *function, const char *file,
  *          num  Number of output characters
  */
 int ntfs_log_handler_stderr(const char *function, const char *file,
-	int line, u32 level, void *data, const char *format, va_list args)
+	int line, u32 level, void *data, const char *format, ntfs_va_list args)
 {
 	if (!data)
 		data = stderr;
@@ -635,3 +733,4 @@ BOOL ntfs_log_parse_option(const char *option)
 	return FALSE;
 }
 
+#endif /* UEFI_DRIVER */
