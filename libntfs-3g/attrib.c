@@ -235,6 +235,10 @@ s64 ntfs_get_attribute_value(const ntfs_volume *vol,
 			 * needed size, knowing that the whole attribute
 			 * size has been checked to be <= 0x40000.
 			 */
+			if (total > sle64_to_cpu(a->data_size) || total > 0x40000) {
+				free(rl);
+				return 0;
+			}
 			intlth = (sle64_to_cpu(a->data_size) - total
 					+ vol->cluster_size - 1)
 					>> vol->cluster_size_bits;
@@ -1428,6 +1432,8 @@ static int ntfs_attr_fill_hole(ntfs_attr *na, s64 count, s64 *ofs,
 		na->compressed_size += need << vol->cluster_size_bits;
 	
 	*rl = ntfs_runlists_merge(na->rl, rlc);
+	if (*rl)
+		rlc = NULL;
 	NAttrSetRunlistDirty(na);
 		/*
 		 * For a compressed attribute, we must be sure there are two
@@ -1554,7 +1560,6 @@ static int split_compressed_hole(ntfs_attr *na, runlist_element **prl,
 			 */
 		if (endblock < rl[0].length) {
 			runlist_element *xrl;
-			int n;
 
 			/*
 			 * we have to split into three parts if the run
@@ -1568,10 +1573,8 @@ ntfs_log_error("No free run, case 1\n");
 				}
 				na->unused_runs -= 2;
 				xrl = rl;
-				n = 0;
 				while (xrl->length) {
 					xrl++;
-					n++;
 				}
 				do {
 					xrl[2] = *xrl;
@@ -1597,10 +1600,8 @@ ntfs_log_error("No free run, case 2\n");
 				}
 				na->unused_runs--;
 				xrl = rl;
-				n = 0;
 				while (xrl->length) {
 					xrl++;
-					n++;
 				}
 				do {
 					xrl[1] = *xrl;
@@ -1625,7 +1626,6 @@ ntfs_log_error("No free run, case 2\n");
 		} else {
 			if (rl[1].length) {
 				runlist_element *xrl;
-				int n;
 
 				/*
 				 * split into two parts and use the
@@ -1636,10 +1636,8 @@ ntfs_log_error("No free run, case 4\n");
 				}
 				na->unused_runs--;
 				xrl = rl;
-				n = 0;
 				while (xrl->length) {
 					xrl++;
-					n++;
 				}
 				do {
 					xrl[1] = *xrl;
@@ -2589,7 +2587,7 @@ retry:
 	if (ctx)
 		ntfs_attr_put_search_ctx(ctx);
 	/* Update mapping pairs if needed. */
-	if (NAttrFullyMapped(na))
+	if (na && NAttrFullyMapped(na))
 		if (ntfs_attr_update_mapping_pairs(na, update_from)) {
 			/*
 			 * FIXME: trying to recover by goto rl_err_out; 
@@ -2599,7 +2597,8 @@ retry:
 			goto out;
 	}
 out:	
-	NAttrClearComprClosing(na);
+	if (na)
+		NAttrClearComprClosing(na);
 	ntfs_log_leave("\n");
 	return (!ok);
 rl_err_out:
@@ -2614,7 +2613,7 @@ err_out:
 	if (ctx)
 		ntfs_attr_put_search_ctx(ctx);
 	/* Update mapping pairs if needed. */
-	if (NAttrFullyMapped(na))
+	if (na && NAttrFullyMapped(na))
 		ntfs_attr_update_mapping_pairs(na, 0);
 	errno = eo;
 errno_set:
@@ -2908,7 +2907,7 @@ static int ntfs_attr_find(const ATTR_TYPES type, const ntfschar *name,
 					> le32_to_cpu(a->length))) {
 				ntfs_log_error("Corrupt attribute name"
 					" in MFT record %lld\n",
-					(long long)ctx->ntfs_ino->mft_no);
+					ctx->ntfs_ino ? (long long)ctx->ntfs_ino->mft_no : -1);
 				break;
 			}
 			if (name && ((rc = ntfs_names_full_collate(name,
@@ -3180,7 +3179,7 @@ find_attr_list_attr:
 
 			/* Not found?!? Absurd! */
 			errno = EIO;
-			ntfs_log_error("Attribute list wasn't found");
+			ntfs_log_error("Attribute list wasn't found\n");
 			return -1;
 		}
 	}
@@ -3615,7 +3614,7 @@ int ntfs_attr_inconsistent(const ATTR_RECORD *a, const MFT_REF mref)
 		case AT_INDEX_ALLOCATION :
 			if (!a->non_resident) {
 				ntfs_log_error("Corrupt index allocation"
-					" in MFT record %lld",
+					" in MFT record %lld\n",
 					(long long)inum);
 				errno = EIO;
 				ret = -1;
@@ -6920,7 +6919,7 @@ static int stuff_hole(ntfs_attr *na, const s64 pos)
 	if (!ret && NAttrNonResident(na)) {
 			/* does the hole span over several compression block ? */
 		if ((pos ^ na->initialized_size)
-				& ~(na->compression_block_size - 1)) {
+				& ~((s64)na->compression_block_size - 1)) {
 			begin_size = ((na->initialized_size - 1)
 					| (na->compression_block_size - 1))
 					+ 1 - na->initialized_size;
@@ -7191,7 +7190,7 @@ int ntfs_attr_remove(ntfs_inode *ni, const ATTR_TYPES type, ntfschar *name,
 	ntfs_log_trace("Entering\n");
 	
 	if (!ni) {
-		ntfs_log_error("%s: NULL inode pointer", __FUNCTION__);
+		ntfs_log_error("%s: NULL inode pointer\n", __FUNCTION__);
 		errno = EINVAL;
 		return -1;
 	}
